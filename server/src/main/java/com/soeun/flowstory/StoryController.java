@@ -28,6 +28,17 @@ public class StoryController {
         return status == null ? Map.of("state", "IDLE", "message", "Codex 작업을 기다리고 있어요.") : status;
     }
 
+    @PostMapping("/activity")
+    public StoryService.ActivityStatus activity(@Valid @RequestBody ActivityUpdate update) {
+        return service.recordActivity(update);
+    }
+
+    @GetMapping("/activity/latest")
+    public Object latestActivity() {
+        var activity = service.latestActivity();
+        return activity == null ? Map.of("state", "IDLE", "message", "Codex 작업을 기다리고 있어요.") : activity;
+    }
+
     @GetMapping("/tasks/{id}")
     public StoryService.TaskStatus task(@PathVariable String id) { return service.status(id); }
 

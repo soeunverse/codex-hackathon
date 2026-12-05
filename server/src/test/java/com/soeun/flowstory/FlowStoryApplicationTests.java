@@ -15,6 +15,16 @@ class FlowStoryApplicationTests {
     @Test void healthEndpointWorks() throws Exception {
         mvc.perform(get("/api/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
     }
+    @Test void liveActivityTracksChangedFiles() throws Exception {
+        mvc.perform(post("/api/activity").contentType("application/json")
+                .content("{\"sessionId\":\"session-1\",\"turnId\":\"turn-1\",\"phase\":\"WORKING\",\"changed\":[\"client/App.vue\",\"server/Login.java\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("WORKING"))
+                .andExpect(jsonPath("$.changedCount").value(2));
+        mvc.perform(get("/api/activity/latest"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.changedCount").value(2));
+    }
     @Test void missingTaskReturns404() throws Exception {
         mvc.perform(get("/api/tasks/unknown")).andExpect(status().isNotFound());
     }

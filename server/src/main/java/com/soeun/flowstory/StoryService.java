@@ -23,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class StoryService {
     public record TaskStatus(String id, String state, String message, Instant updatedAt) {}
+    public record ActivityStatus(String state, String message, int changedCount, Instant updatedAt) {}
     private final ObjectMapper mapper;
     private final Path directory;
     private final Path generator;
@@ -32,6 +33,7 @@ public class StoryService {
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(
             1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(8));
     private volatile TaskStatus latestTask;
+    private volatile ActivityStatus latestActivity;
 
     public StoryService(ObjectMapper mapper,
             @Value("${flow-story.data-directory}") String directory,
@@ -79,6 +81,20 @@ public class StoryService {
     }
 
     public TaskStatus latestStatus() { return latestTask; }
+
+    public ActivityStatus latestActivity() { return latestActivity; }
+
+    public synchronized ActivityStatus recordActivity(ActivityUpdate update) {
+        if (!"WORKING".equals(update.phase()) && !"FINISHED".equals(update.phase())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "작업 단계가 올바르지 않아요.");
+        }
+        int changedCount = update.changed() == null ? 0 : update.changed().stream().distinct().toList().size();
+        String message = "WORKING".equals(update.phase())
+                ? changedCount == 0 ? "Codex 작업을 감지했어요." : changedCount + "개 파일의 변경을 감지했어요."
+                : "Codex 작업이 끝났어요.";
+        latestActivity = new ActivityStatus(update.phase(), message, changedCount, Instant.now());
+        return latestActivity;
+    }
 
     public synchronized JsonNode latestStory() throws IOException {
         Path file = directory.resolve("story.json");

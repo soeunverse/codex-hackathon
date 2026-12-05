@@ -1,129 +1,245 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const story = ref(null);
 const task = ref({ state: 'IDLE' });
+const activity = ref({ state: 'IDLE' });
 const connectionError = ref('');
-const index = ref(0);
-const detailOpen = ref(false);
+const activeMoment = ref(0);
 const playing = ref(false);
-const packet = ref(null);
-const connection = ref(null);
+const technicalOpen = ref(false);
+const reducedMotion = ref(false);
 let pollTimer;
 let playTimer;
-let animation;
 let disposed = false;
 let storyFingerprint = '';
-const scene = computed(() => story.value?.scenes[index.value]);
-const busy = computed(() => ['QUEUED', 'ANALYZING'].includes(task.value.state));
-const kindLabels = {
-  setup: '이번에 연결한 것', request: 'REQUEST · 보내는 정보',
-  response: 'RESPONSE · 돌아오는 정보', result: '사용자에게 생긴 변화',
-};
-const transferring = computed(() => {
-  const item = scene.value;
-  return item && item.from !== item.to && /서버/.test(item.from + item.to);
-});
-const returning = computed(() => transferring.value && /서버/.test(scene.value.from));
 
+const scenes = computed(() => story.value?.scenes || []);
+const moments = computed(() => {
+  const groups = [];
+  for (let i = 0; i < scenes.value.length; i += 1) {
+    const current = scenes.value[i];
+    const next = scenes.value[i + 1];
+    const paired = current.kind === 'request' && next && ['response', 'result'].includes(next.kind);
+    groups.push({ steps: paired ? [current, next] : [current], title: momentTitle(current, groups.length) });
+    if (paired) i += 1;
+  }
+  return groups;
+});
+const actors = computed(() => {
+  const names = [...new Set(scenes.value.flatMap((scene) => [scene.from, scene.to]).filter(Boolean))];
+  const rank = (name) => /사용자/.test(name) ? 0 : /브라우저|화면|클라이언트/.test(name) ? 1 : /서버|API/.test(name) ? 2 : 3;
+  return (names.length ? names : ['사용자', '브라우저', '서버']).sort((a, b) => rank(a) - rank(b));
+});
+const working = computed(() => activity.value.state === 'WORKING');
+const generating = computed(() => ['QUEUED', 'ANALYZING'].includes(task.value.state));
+const hasTokens = computed(() => scenes.value.some((scene) => /accessToken|refreshToken|액세스 토큰|리프레시 토큰/.test(`${scene.payload} ${scene.title}`)));
+const headline = computed(() => /로그인/.test(story.value?.title || '') ? '로그인하면 무슨 일이 일어날까?' : story.value?.title || '개발 작업을 기다리고 있어요');
+const statusText = computed(() => {
+  if (connectionError.value) return connectionError.value;
+  if (working.value) return activity.value.changedCount ? `Codex가 수정 중 · ${activity.value.changedCount}개 파일 감지` : 'Codex 작업 시작';
+  if (generating.value) return '새 흐름을 그리는 중';
+  if (task.value.state === 'FAILED') return '새 흐름 생성에 실패했어요';
+  return story.value ? '최근 작업이 반영됐어요' : 'Codex 작업을 기다리는 중';
+});
+const selectedMoment = computed(() => moments.value[activeMoment.value]);
+
+function momentTitle(scene, index) {
+  const text = `${scene.title} ${scene.payload}`;
+  if (/\/api\/login/.test(text)) return '로그인하기';
+  if (/\/api\/refresh/.test(text)) return '로그인 이어가기';
+  if (/\/api\/me/.test(text) && /재시도|새 토큰|다시/.test(text)) return '내 정보 다시 보기';
+  if (/\/api\/me/.test(text)) return index > 1 ? '내 정보 다시 보기' : '내 정보 확인하기';
+  return scene.title.replace(/(요청|전송|결과)$/, '').trim() || scene.title;
+}
+function plainActor(name) {
+  if (/사용자/.test(name)) return '나';
+  if (/브라우저|클라이언트|화면/.test(name)) return '내 화면';
+  if (/서버|API/.test(name)) return '앱 서버';
+  return name;
+}
+function actorEmoji(name) {
+  if (/사용자/.test(name)) return '🙂';
+  if (/브라우저|클라이언트|화면/.test(name)) return '🖥️';
+  if (/서버|API/.test(name)) return '🗄️';
+  return '🌐';
+}
+function actorX(name) {
+  const index = actors.value.indexOf(name);
+  return (Math.max(0, index) + 0.5) * 800 / actors.value.length;
+}
+function movement(scene) {
+  const from = actorX(scene.from);
+  const to = actorX(scene.to);
+  return { from, to, middle: (from + to) / 16 };
+}
+function plainMessage(scene) {
+  const text = `${scene.title} ${scene.payload}`;
+  if (/\/api\/login/.test(text)) return scene.kind === 'request' ? '이메일과 비밀번호' : '성공하면 토큰 2개 · 틀리면 오류';
+  if (/\/api\/refresh/.test(text)) return scene.kind === 'request' ? '재발급용 토큰' : '새 토큰 2개';
+  if (/\/api\/me/.test(text)) {
+    if (scene.kind === 'request') return '로그인 확인 토큰';
+    return scene.kind === 'result' ? '이름과 이메일 표시' : '내 정보 또는 만료 알림';
+  }
+  return scene.title;
+}
+function fieldsFor(scene) {
+  if (scene.data?.length) return scene.data;
+  const meanings = {
+    email: '이메일', password: '[숨김]', accessToken: '짧은 출입증',
+    refreshToken: '재발급권', expiresIn: '15초', refreshExpiresIn: '10분',
+    Authorization: 'Bearer 토큰', user: '{id, name, email}', code: '오류 종류', message: '안내 문구',
+  };
+  const names = [...new Set((scene.payload.match(/\b(email|password|accessToken|refreshToken|expiresIn|refreshExpiresIn|Authorization|user|code|message)\b/g) || []))];
+  return (names.length ? names : ['data']).slice(0, 5).map((key) => ({ key, value: meanings[key] || '전달값' }));
+}
+function routeMeta(scene) {
+  const endpoint = scene.payload.match(/\b(GET|POST|PUT|PATCH|DELETE)\s+\/[^\s|{}·]+/);
+  const status = [...new Set(scene.payload.match(/\b(?:200|201|400|401|403|404|409)\b/g) || [])];
+  if (scene.kind === 'request') return `보내는 데이터${endpoint ? ` · ${endpoint[0]}` : ''}`;
+  if (scene.kind === 'response') return `돌아오는 데이터${status.length ? ` · ${status.join(' / ')}` : ''}`;
+  return '화면에 보이는 데이터';
+}
+function displayValue(field) {
+  if (field.key === 'password') return '🔒 값 숨김';
+  if (field.key === 'accessToken') return '🔑 짧은 출입증';
+  if (field.key === 'refreshToken') return '🔄 재발급권';
+  if (field.key === 'Authorization') return '액세스 토큰 전달';
+  if (field.key === 'expiresIn' || field.key === 'refreshExpiresIn') return field.value.match(/\d+\s*(?:초|분|시간)/)?.[0] || field.value;
+  return field.value;
+}
 function stopPlayback() {
   clearInterval(playTimer);
   playing.value = false;
 }
-async function showScene(number) {
-  index.value = number;
-  detailOpen.value = false;
-  await nextTick();
-  if (disposed || !packet.value || !connection.value) return;
-  animation?.cancel();
-  const distance = Math.max(0, connection.value.clientWidth - packet.value.offsetWidth);
-  const start = returning.value ? distance : 0;
-  const end = returning.value || !transferring.value ? 0 : distance;
-  animation = packet.value.animate([
-    { transform: `translateX(${start}px)` },
-    { transform: `translateX(${end}px)` },
-  ], {
-    duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 1800,
-    fill: 'forwards', easing: 'ease-in-out',
-  });
-}
-function navigate(number) {
-  stopPlayback();
-  showScene(number);
-}
-function togglePlayback() {
+function playFlow() {
   if (playing.value) { stopPlayback(); return; }
+  if (!moments.value.length) return;
+  activeMoment.value = 0;
+  if (reducedMotion.value) return;
   playing.value = true;
-  showScene(0);
   playTimer = setInterval(() => {
-    if (index.value === story.value.scenes.length - 1) { stopPlayback(); return; }
-    showScene(index.value + 1);
-  }, 4500);
+    if (activeMoment.value >= moments.value.length - 1) { stopPlayback(); return; }
+    activeMoment.value += 1;
+  }, 2900);
+}
+async function readJson(url) {
+  const response = await fetch(url, { cache: 'no-store' });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error('서버 연결을 확인해 주세요');
+  return response.json();
 }
 async function refresh() {
   try {
-    const response = await fetch('/api/tasks/latest', { cache: 'no-store' });
-    if (!response.ok) throw new Error('서버 연결을 확인해 주세요.');
-    task.value = await response.json();
+    const [nextTask, nextActivity, nextStory] = await Promise.all([
+      readJson('/api/tasks/latest'), readJson('/api/activity/latest'), readJson('/api/stories/latest'),
+    ]);
+    if (disposed) return;
+    task.value = nextTask || { state: 'IDLE' };
+    activity.value = nextActivity || { state: 'IDLE' };
     connectionError.value = '';
-    if (busy.value) { stopPlayback(); return; }
-    if (task.value.state === 'FAILED') return;
-    const result = await fetch('/api/stories/latest', { cache: 'no-store' });
-    if (result.status === 404) return;
-    if (!result.ok) throw new Error('이야기를 불러올 수 없어요.');
-    const next = await result.json();
-    if (!next.scenes?.length) throw new Error('이야기의 장면을 확인해 주세요.');
-    const fingerprint = JSON.stringify(next);
-    if (fingerprint === storyFingerprint || disposed) return;
-    storyFingerprint = fingerprint;
-    stopPlayback();
-    story.value = next;
-    showScene(0);
+    if (nextStory?.scenes?.length) {
+      const fingerprint = JSON.stringify(nextStory);
+      if (fingerprint !== storyFingerprint) {
+        storyFingerprint = fingerprint;
+        stopPlayback();
+        activeMoment.value = 0;
+        story.value = nextStory;
+      }
+    }
   } catch (error) {
-    connectionError.value = error.message || 'Spring 서버를 실행해 주세요.';
+    connectionError.value = error.message || 'Spring 서버를 실행해 주세요';
   } finally {
-    if (!disposed) pollTimer = setTimeout(refresh, 2000);
+    if (!disposed) pollTimer = setTimeout(refresh, 1000);
   }
 }
-function resize() { if (scene.value) showScene(index.value); }
-onMounted(() => { refresh(); window.addEventListener('resize', resize); });
+onMounted(() => {
+  reducedMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  refresh();
+});
 onBeforeUnmount(() => {
   disposed = true;
   clearTimeout(pollTimer);
   stopPlayback();
-  animation?.cancel();
-  window.removeEventListener('resize', resize);
 });
 </script>
 
 <template>
-  <header>
-    <a class="brand" href="/"><span class="brand-icon">f</span>flow story<span class="brand-tag">내 앱을 이해하는 시간</span></a>
-    <span class="mode">CODEX → STORY</span>
-  </header>
-  <main>
-    <section class="intro">
-      <p class="eyebrow">작업 완료, 이제 이해할 차례</p>
-      <h1>{{ busy ? '이번 작업의 이야기를 만들고 있어요' : story?.title || '내 앱에서는 무슨 일이 일어날까?' }}</h1>
-      <p id="summary">{{ busy ? task.message : story?.summary || 'Codex에서 기능을 만들면, 데이터와 화면의 변화를 짧게 보여줘요.' }}</p>
-      <p class="evidence">{{ busy ? '분석 중' : story?.evidence || '작업 대기 중' }}</p>
-    </section>
-    <section v-if="scene && !busy" class="player" aria-label="개발 흐름 이야기">
-      <div class="player-top"><span>{{ index + 1 }} / {{ story.scenes.length }} 장면</span><span class="time-label">한 장면씩, 천천히</span></div>
-      <div class="progress">
-        <button v-for="(item, number) in story.scenes" :key="number" :class="{ active: number <= index }" :aria-label="`${number + 1}번째 장면 ${item.title}`" :aria-current="number === index ? 'step' : undefined" @click="navigate(number)"></button>
+  <div class="app-shell">
+    <header class="app-header">
+      <a class="brand" href="/"><span class="brand-mark">f</span><span>flow story</span></a>
+      <span class="live-pill" :class="{ running: working || generating, error: connectionError }"><i></i>{{ statusText }}</span>
+    </header>
+
+    <main>
+      <div class="intro">
+        <p class="intro-label">방금 만든 기능, 그림으로 이해하기</p>
+        <h1>{{ headline }}</h1>
+        <p>내 화면과 서버가 주고받는 것을 한눈에 볼 수 있어요.</p>
       </div>
-      <div class="scene-head"><span class="scene-kicker">{{ kindLabels[scene.kind] }}</span><h2>{{ scene.title }}</h2><p id="work">{{ scene.work }}</p></div>
-      <div class="stage" :class="{ response: returning, local: !transferring }">
-        <div class="actor"><div class="screen"><div class="screen-top"><b></b><b></b><b></b></div><div class="screen-body"><span class="avatar">☺</span><span class="screen-line"></span><span class="screen-line short"></span></div></div><span>브라우저</span><small>사용자가 보는 화면</small></div>
-        <div ref="connection" class="connection"><div class="lane"></div><button ref="packet" class="packet" :aria-expanded="detailOpen" @click="detailOpen = !detailOpen">{{ scene.payload }}</button><span class="route">{{ !transferring ? `${scene.from} → ${scene.to}` : returning ? 'Response' : 'Request' }}</span></div>
-        <div class="actor"><div class="server"><div><i></i><span></span></div><div><i></i><span></span></div><div><i></i><span></span></div></div><span>앱 서버</span><small>요청을 처리하는 곳</small></div>
+
+      <section v-if="story" class="journey" aria-label="전체 데이터 흐름">
+        <div class="journey-toolbar">
+          <div><h2>전체 흐름 <span>{{ moments.length }}번의 왕복</span></h2><small>위에서 아래로 따라가 보세요</small></div>
+          <div class="actions">
+            <button class="quiet-button" type="button" :aria-pressed="technicalOpen" @click="technicalOpen = !technicalOpen">{{ technicalOpen ? '쉬운 설명 보기' : 'API 정보 보기' }}</button>
+            <button class="play-button" type="button" @click="playFlow">{{ playing ? '멈추기' : '▶ 움직임 보기' }}</button>
+          </div>
+        </div>
+        <p v-if="working || generating" class="updating">✨ Codex가 작업 중이에요. 새 그림이 준비되면 자동으로 바뀝니다.</p>
+        <div class="actor-bar" :style="{ '--actor-count': actors.length }">
+          <div class="actor-spacer"></div>
+          <div class="actor-list">
+            <div v-for="actor in actors" :key="actor" class="actor">
+              <span class="actor-picture" aria-hidden="true">{{ actorEmoji(actor) }}</span>
+              <strong>{{ plainActor(actor) }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="moment-list">
+          <div v-for="(moment, number) in moments" :key="number" class="moment" :class="{ active: activeMoment === number }">
+            <button class="moment-main" type="button" :aria-label="`${number + 1}번 ${moment.title}`" @click="activeMoment = number; stopPlayback()">
+              <div class="moment-summary">
+                <span class="moment-number">{{ number + 1 }}</span>
+                <div><h3>{{ moment.title }}</h3></div>
+              </div>
+              <div class="moment-routes">
+                <div v-for="(step, stepIndex) in moment.steps" :key="stepIndex" class="route" :class="step.kind">
+                  <div v-for="(_, actorIndex) in actors" :key="actorIndex" class="lifeline" :style="{ left: `${(actorIndex + 0.5) * 100 / actors.length}%` }"></div>
+                  <svg viewBox="0 0 800 52" preserveAspectRatio="none" aria-hidden="true">
+                    <defs><marker :id="`arrow-${number}-${stepIndex}`" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="currentColor" stroke-width="2"/></marker></defs>
+                    <line :x1="movement(step).from" y1="26" :x2="movement(step).to" y2="26" stroke="currentColor" stroke-width="3" stroke-linecap="round" :marker-end="`url(#arrow-${number}-${stepIndex})`" />
+                    <circle :cx="movement(step).from" cy="26" r="5" fill="currentColor" />
+                    <circle v-if="activeMoment === number && movement(step).from !== movement(step).to && !reducedMotion" :key="`${number}-${stepIndex}-${playing}`" :cx="movement(step).from" cy="26" r="8" fill="currentColor" class="packet"><animate attributeName="cx" :from="movement(step).from" :to="movement(step).to" dur="2.1s" repeatCount="indefinite"/></circle>
+                  </svg>
+                  <span class="route-label" :style="{ left: `${movement(step).middle}%` }">{{ plainMessage(step) }}</span>
+                  <div class="data-object"><div class="object-head"><span>{{ routeMeta(step) }}</span><code>{ }</code></div><div class="field-grid"><div v-for="field in fieldsFor(step)" :key="field.key" class="data-field" :class="{ warning: field.key === 'code' }"><b>{{ field.key }}</b><span>{{ displayValue(field) }}</span></div></div></div>
+                </div>
+              </div>
+            </button>
+            <div v-if="technicalOpen && activeMoment === number" class="technical-panel">
+              <p>이 단계의 실제 API</p>
+              <div v-for="(step, stepIndex) in moment.steps" :key="stepIndex" class="technical-line">
+                <span>{{ step.kind === 'request' ? '보낼 때' : step.kind === 'response' ? '돌아올 때' : '화면에는' }}</span>
+                <code>{{ step.payload }}</code>
+                <small>{{ step.explanation }}</small>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section v-else class="empty-board">
+        <div class="empty-icon">🧩</div><h2>새 기능을 만들면 여기에 그려드릴게요</h2>
+        <p>Codex가 파일을 수정하면 작업 상태가 나타나요.</p>
+      </section>
+
+      <div v-if="story && hasTokens" class="tiny-guide">
+        <span>🔑 <b>액세스 토큰</b> 잠깐 쓰는 출입증</span>
+        <span>🔄 <b>리프레시 토큰</b> 새 출입증을 받는 교환권</span>
       </div>
-      <div v-if="detailOpen" class="payload-detail"><strong>{{ scene.payload }}</strong><p>{{ scene.explanation }}</p></div>
-      <div class="experience"><span>화면에서는</span><p>{{ scene.experience }}</p></div>
-      <div class="controls"><button :disabled="index === 0" @click="navigate(index - 1)">이전 장면</button><button class="primary" @click="togglePlayback">{{ playing ? '일시 정지' : '전체 재생' }}</button><button :disabled="index === story.scenes.length - 1" @click="navigate(index + 1)">다음 장면</button></div>
-    </section>
-    <p class="footer-note" :class="{ error: connectionError || task.state === 'FAILED' }" role="status" aria-live="polite">{{ connectionError || task.message || '실제 개발 작업을 바탕으로 만든 이야기 · 데이터는 예시예요.' }}</p>
-    <details class="about"><summary>이 이야기는 어떻게 만들어졌나요?</summary><p>Codex에 맡긴 작업과 변경된 코드를 읽고 구성해요. ‘코드 기준’은 구현에서 파악한 흐름을 뜻해요. 데이터는 이해를 위한 예시예요.</p></details>
-  </main>
+      <p class="evidence-note">{{ story ? '코드에서 읽은 예상 흐름 · 실제 실행 검증과는 구분해요' : 'Codex 플러그인을 연결하면 자동으로 시작해요' }}</p>
+    </main>
+  </div>
 </template>

@@ -35,10 +35,11 @@ export function redact(text) {
     .replace(/((?:api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|password)\s*[=:]\s*["']?)[^\s,"'&}]+/gi,'$1[REDACTED]');
 }
 export function validateStory(story) {
-  if (!story || typeof story.title !== 'string' || typeof story.summary !== 'string' || !Array.isArray(story.scenes) || story.scenes.length<3 || story.scenes.length>5) throw new Error('설명 형식이 올바르지 않아요.');
+  if (!story || typeof story.title !== 'string' || typeof story.summary !== 'string' || !Array.isArray(story.scenes) || story.scenes.length<3 || story.scenes.length>8) throw new Error('설명 형식이 올바르지 않아요.');
   for (const scene of story.scenes) {
     for (const key of ['title','work','experience','from','to','payload','explanation']) if (typeof scene[key] !== 'string') throw new Error(`필수 장면 필드 누락 ${key}`);
     if (!['request','response','result','setup'].includes(scene.kind)) throw new Error('장면 유형 오류');
+    if (!Array.isArray(scene.data) || scene.data.length < 1 || scene.data.length > 5 || scene.data.some(field => typeof field.key !== 'string' || typeof field.value !== 'string')) throw new Error('이동 데이터 형식 오류');
   }
   return story;
 }

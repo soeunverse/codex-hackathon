@@ -107,20 +107,71 @@ function fieldsFor(scene) {
   const names = [...new Set((scene.payload.match(/\b(email|password|accessToken|refreshToken|expiresIn|refreshExpiresIn|Authorization|user|code|message)\b/g) || []))];
   return (names.length ? names : ['data']).slice(0, 5).map((key) => ({ key, value: meanings[key] || '전달값' }));
 }
-function routeMeta(scene) {
-  const endpoint = scene.payload.match(/\b(GET|POST|PUT|PATCH|DELETE)\s+\/[^\s|{}·]+/);
-  const status = [...new Set(scene.payload.match(/\b(?:200|201|400|401|403|404|409)\b/g) || [])];
-  if (scene.kind === 'request') return `보내는 데이터${endpoint ? ` · ${endpoint[0]}` : ''}`;
-  if (scene.kind === 'response') return `돌아오는 데이터${status.length ? ` · ${status.join(' / ')}` : ''}`;
-  return '화면에 보이는 데이터';
+function endpointFor(scene) {
+  return scene.payload.match(/\b(GET|POST|PUT|PATCH|DELETE)\s+\/[^\s|{}·]+/)?.[0] || '';
 }
-function displayValue(field) {
-  if (field.key === 'password') return '🔒 값 숨김';
-  if (field.key === 'accessToken') return '🔑 짧은 출입증';
-  if (field.key === 'refreshToken') return '🔄 재발급권';
-  if (field.key === 'Authorization') return '액세스 토큰 전달';
-  if (field.key === 'expiresIn' || field.key === 'refreshExpiresIn') return field.value.match(/\d+\s*(?:초|분|시간)/)?.[0] || field.value;
-  return field.value;
+function responseGroups(scene) {
+  const fields = fieldsFor(scene);
+  const statuses = [...new Set(scene.payload.match(/\b[1-5]\d\d\b/g) || [])];
+  const success = statuses.find((status) => status.startsWith('2'));
+  const failure = statuses.find((status) => status.startsWith('4') || status.startsWith('5'));
+  if (scene.kind === 'request') {
+    const headers = fields.filter((field) => /^(Authorization|Cookie|Content-Type)$/i.test(field.key));
+    const body = fields.filter((field) => !headers.includes(field));
+    return [
+      ...(body.length ? [{ label: `보내는 JSON${endpointFor(scene) ? ` · ${endpointFor(scene)}` : ''}`, fields: body, tone: 'request' }] : []),
+      ...(headers.length ? [{ label: `요청 헤더${endpointFor(scene) ? ` · ${endpointFor(scene)}` : ''}`, fields: headers, tone: 'request' }] : []),
+    ];
+  }
+  if (scene.kind === 'response' && success && failure && fields.some((field) => field.key === 'code')) {
+    const errorFields = fields.filter((field) => ['code', 'message'].includes(field.key));
+    const successFields = fields.filter((field) => !errorFields.includes(field));
+    return [
+      { label: `${success} 성공`, fields: successFields, tone: 'success' },
+      { label: `${failure} 오류`, fields: errorFields, tone: 'error' },
+    ].filter((group) => group.fields.length);
+  }
+  if (scene.kind === 'response') {
+    return [{ label: `${success || failure || '응답'} · 돌아온 JSON`, fields, tone: failure && !success ? 'error' : 'success' }];
+  }
+  return [{ label: '화면에 표시', fields, tone: 'result' }];
+}
+function exampleValue(field, scene) {
+  const value = String(field.value);
+  if (/password|token|secret|api.?key/i.test(field.key)) return '[숨김]';
+  if (field.key === 'Authorization' && /Bearer/i.test(scene.payload)) return 'Bearer [숨김]';
+  if (field.key === 'expiresIn' || field.key === 'refreshExpiresIn') {
+    const seconds = Number.parseInt(value, 10);
+    if (Number.isFinite(seconds)) return seconds;
+  }
+  if (field.key === 'code' && value.includes(' 또는 ')) return value.split(' 또는 ')[0];
+  return value;
+}
+function jsonText(fields, scene) {
+  const object = Object.create(null);
+  for (const field of fields) {
+    const parts = field.key.split('.');
+    let parent = object;
+    for (const part of parts.slice(0, -1)) {
+      if (!parent[part] || typeof parent[part] !== 'object') parent[part] = Object.create(null);
+      parent = parent[part];
+    }
+    parent[parts.at(-1)] = exampleValue(field, scene);
+  }
+  return JSON.stringify(object, null, 2);
+}
+function meaningFor(field) {
+  if (field.key === 'code' && String(field.value).includes(' 또는 ')) {
+    return `오류 종류 · ${String(field.value).split(' 또는 ').slice(1).join(' 또는 ')}도 가능`;
+  }
+  const meanings = {
+    email: '로그인할 계정', password: '본인 확인용', accessToken: '잠깐 쓰는 출입증',
+    refreshToken: '새 출입증 교환권', expiresIn: '액세스 토큰 유효 시간(초)',
+    refreshExpiresIn: '리프레시 토큰 유효 시간(초)', Authorization: '인증 정보를 담는 헤더',
+    'user.id': '사용자 식별자', 'user.name': '화면에 보여줄 이름',
+    'user.email': '계정 이메일', code: '오류 종류', message: '사용자 안내 문구',
+  };
+  return field.meaning || meanings[field.key] || '';
 }
 function stopPlayback() {
   clearInterval(playTimer);
@@ -231,7 +282,15 @@ onBeforeUnmount(() => {
                     <circle v-if="activeMoment === number && movement(step).from !== movement(step).to && !reducedMotion" :key="`${number}-${stepIndex}-${playing}`" :cx="movement(step).from" cy="26" r="8" fill="currentColor" class="packet"><animate attributeName="cx" :from="movement(step).from" :to="movement(step).to" dur="2.1s" repeatCount="indefinite"/></circle>
                   </svg>
                   <span class="route-label" :style="{ left: `${movement(step).middle}%` }">{{ plainMessage(step) }}</span>
-                  <div class="data-object"><div class="object-head"><span>{{ routeMeta(step) }}</span><code>{ }</code></div><div class="field-grid"><div v-for="field in fieldsFor(step)" :key="field.key" class="data-field" :class="{ warning: field.key === 'code' }"><b>{{ field.key }}</b><span>{{ displayValue(field) }}</span></div></div></div>
+                  <div class="object-variants" :class="{ split: responseGroups(step).length > 1 }">
+                    <div v-for="group in responseGroups(step)" :key="group.label" class="data-object" :class="group.tone">
+                      <div class="object-head"><span>{{ group.label }}</span><span>예시 데이터</span></div>
+                      <pre class="json-code">{{ jsonText(group.fields, step) }}</pre>
+                      <div v-if="group.fields.some((field) => meaningFor(field))" class="json-meaning">
+                        <span v-for="field in group.fields.filter((item) => meaningFor(item))" :key="field.key"><code>{{ field.key }}</code> {{ meaningFor(field) }}</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </button>

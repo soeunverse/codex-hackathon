@@ -68,24 +68,23 @@ main { max-width: 1280px; margin: auto; padding: 40px 32px 28px; }
 .route.result .route-label { border-color: #c7e8db; background: #eaf7f1; color: #238565; }
 .packet { filter: drop-shadow(0 0 5px currentColor); }
 
-/* A compact object card makes the actual wire keys readable at a glance. */
-.data-object { position: relative; z-index: 2; width: min(470px, 88%); margin: 0 auto; overflow: hidden; border: 1px solid #d9e2f2; border-radius: 11px; background: #fff; box-shadow: 0 5px 13px #2c4a8720; }
-.route.response .data-object { border-color: #e4d8f5; }
-.object-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 10px; background: #f2f5ff; color: #435fb2; font-size: 11px; font-weight: 700; }
-.route.response .object-head { background: #f6f1ff; color: #7654ad; }
-.route.result .object-head { background: #edf8f2; color: #218364; }
-.object-head code { flex: none; color: #a5b0c6; font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
-.field-grid { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px; }
-.data-field { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 5px 8px; border: 1px solid #e7ecf6; border-radius: 6px; background: #f8faff; line-height: 1.3; }
-.data-field b { color: #3455b2; font: 700 11px ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
-.data-field span { color: #586a87; font-size: 10px; }
-.route.response .data-field { border-color: #eee8f8; background: #faf7ff; }
-.route.response .data-field b { color: #7650b8; }
-.route.result .data-field { border-color: #e1f1e9; background: #f5fbf8; }
-.route.result .data-field b { color: #22805f; }
-.data-field.warning, .route.response .data-field.warning { border-color: #f3d9d3; background: #fff4f1; }
-.data-field.warning b, .data-field.warning span, .route.response .data-field.warning b { color: #bb594d; }
-
+/* Request and response are readable JSON examples. Explanations stay outside the object. */
+.object-variants { display: flex; align-items: stretch; justify-content: center; gap: 10px; width: min(790px, 98%); margin: 0 auto; }
+.data-object { width: min(470px, 100%); min-width: 0; overflow: hidden; border: 1px solid #d7e1f6; border-left: 4px solid #5d7fe1; border-radius: 11px; background: #fff; box-shadow: 0 5px 13px #2c4a8715; }
+.object-variants.split .data-object { flex: 1; }
+.data-object.success { border-color: #d8e9df; border-left-color: #2ca27d; }
+.data-object.error { border-color: #f2dcd8; border-left-color: #d77b6b; }
+.object-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: #eef3ff; color: #405fb6; font-size: 11px; font-weight: 700; }
+.data-object.success .object-head { background: #edf8f2; color: #258265; }
+.data-object.error .object-head { background: #fff1ee; color: #b85c50; }
+.object-head span:last-child { color: #8693a8; font-size: 10px; font-weight: 500; white-space: nowrap; }
+.json-code { margin: 0; padding: 10px 13px; background: #fbfcff; color: #263753; font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+.data-object.success .json-code { background: #fcfefd; }
+.data-object.error .json-code { background: #fffcfb; }
+.json-meaning { display: flex; flex-wrap: wrap; gap: 5px 12px; padding: 8px 12px 10px; border-top: 1px solid #e9edf3; color: #66758b; font-size: 10px; line-height: 1.45; }
+.json-meaning span { display: inline-block; }
+.json-meaning code { margin-right: 3px; color: #445c98; font: 700 10px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.data-object.error .json-meaning code { color: #ad5c50; }
 .technical-panel { margin: 0 24px 16px 22%; padding: 12px 14px; border: 1px solid #e4e9f2; border-radius: 10px; background: #f8faff; }
 .technical-panel > p { margin: 0 0 8px; color: #5c6e8a; font-size: 11px; font-weight: 700; }
 .technical-line { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 5px 10px; margin-top: 9px; font-size: 11px; }
@@ -140,12 +139,13 @@ main.main-empty { min-height: 100dvh; max-width: none; display: grid; place-item
   .route { min-height: 77px; }
   .route svg { height: 31px; }
   .route-label { top: 15px; max-width: 54%; padding: 4px 7px; font-size: 9px; }
-  .data-object { width: min(370px, 90%); }
-  .object-head { padding: 6px 8px; font-size: 10px; }
-  .field-grid { gap: 4px; padding: 6px; }
-  .data-field { gap: 4px; padding: 4px 6px; }
-  .data-field b { font-size: 10px; }
-  .data-field span { font-size: 9px; }
+  .object-variants { width: 94%; }
+  .object-variants.split { flex-direction: column; }
+  .data-object { width: 100%; }
+  .object-head { padding: 7px 10px; font-size: 10px; }
+  .json-code { padding: 9px 10px; font-size: 11px; }
+  .json-meaning { padding: 7px 10px; font-size: 9px; }
+  .json-meaning code { font-size: 9px; }
   .technical-panel { margin: 0 12px 12px; }
   .technical-line { grid-template-columns: 48px minmax(0, 1fr); }
   .updating { padding: 9px 14px; }

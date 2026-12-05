@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const story = ref(null);
+const loaded = ref(false);
 const task = ref({ state: 'IDLE' });
 const activity = ref({ state: 'IDLE' });
 const connectionError = ref('');
@@ -42,7 +43,20 @@ const statusText = computed(() => {
   if (task.value.state === 'FAILED') return '새 흐름 생성에 실패했어요';
   return story.value ? '최근 작업이 반영됐어요' : 'Codex 작업을 기다리는 중';
 });
-const selectedMoment = computed(() => moments.value[activeMoment.value]);
+const emptyTitle = computed(() => {
+  if (!loaded.value) return '작업을 확인하고 있어요';
+  if (connectionError.value) return '연결을 확인해 주세요';
+  if (task.value.state === 'FAILED') return '설명을 만들지 못했어요';
+  if (working.value || generating.value) return '첫 번째 설명을 만들고 있어요';
+  return '아직 설명할 작업이 없어요';
+});
+const emptyDescription = computed(() => {
+  if (!loaded.value) return '';
+  if (connectionError.value) return 'Flow Story 서버가 실행 중인지 확인해 주세요.';
+  if (task.value.state === 'FAILED') return task.value.message || '잠시 후 다시 시도해 주세요.';
+  if (working.value || generating.value) return 'Codex가 수정한 코드를 읽고 있어요. 잠시만 기다려 주세요.';
+  return 'Codex에서 기능을 만들면 이곳에 데이터 흐름이 나타나요.';
+});
 
 function momentTitle(scene, index) {
   const text = `${scene.title} ${scene.payload}`;
@@ -150,7 +164,10 @@ async function refresh() {
   } catch (error) {
     connectionError.value = error.message || 'Spring 서버를 실행해 주세요';
   } finally {
-    if (!disposed) pollTimer = setTimeout(refresh, 1000);
+    if (!disposed) {
+      loaded.value = true;
+      pollTimer = setTimeout(refresh, 1000);
+    }
   }
 }
 onMounted(() => {
@@ -166,13 +183,13 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="app-shell">
-    <header class="app-header">
+    <header v-if="story" class="app-header">
       <a class="brand" href="/"><span class="brand-mark">f</span><span>flow story</span></a>
       <span class="live-pill" :class="{ running: working || generating, error: connectionError }"><i></i>{{ statusText }}</span>
     </header>
 
-    <main>
-      <div class="intro">
+    <main :class="{ 'main-empty': !story }">
+      <div v-if="story" class="intro">
         <p class="intro-label">방금 만든 기능, 그림으로 이해하기</p>
         <h1>{{ headline }}</h1>
         <p>내 화면과 서버가 주고받는 것을 한눈에 볼 수 있어요.</p>
@@ -230,16 +247,21 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section v-else class="empty-board">
-        <div class="empty-icon">🧩</div><h2>새 기능을 만들면 여기에 그려드릴게요</h2>
-        <p>Codex가 파일을 수정하면 작업 상태가 나타나요.</p>
+      <section v-else class="empty-state" aria-live="polite">
+        <div class="empty-brand" aria-label="Flow Story">
+          <span class="brand-mark" aria-hidden="true">f</span>
+          <strong>flow story</strong>
+        </div>
+        <h1>{{ emptyTitle }}</h1>
+        <p v-if="emptyDescription">{{ emptyDescription }}</p>
+        <span v-if="working || generating" class="empty-progress" aria-hidden="true"></span>
       </section>
 
       <div v-if="story && hasTokens" class="tiny-guide">
         <span>🔑 <b>액세스 토큰</b> 잠깐 쓰는 출입증</span>
         <span>🔄 <b>리프레시 토큰</b> 새 출입증을 받는 교환권</span>
       </div>
-      <p class="evidence-note">{{ story ? '코드에서 읽은 예상 흐름 · 실제 실행 검증과는 구분해요' : 'Codex 플러그인을 연결하면 자동으로 시작해요' }}</p>
+      <p v-if="story" class="evidence-note">코드에서 읽은 예상 흐름 · 실제 실행 검증과는 구분해요</p>
     </main>
   </div>
 </template>

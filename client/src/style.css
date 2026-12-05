@@ -96,10 +96,15 @@ main { max-width: 1280px; margin: auto; padding: 40px 32px 28px; }
 .tiny-guide span { padding: 8px 11px; border: 1px solid #e2e8f1; border-radius: 9px; background: #fff; color: #61718c; font-size: 11px; }
 .tiny-guide b { margin-right: 4px; color: #3b5074; }
 .evidence-note { margin: 17px 0; color: #8794a8; font-size: 11px; text-align: center; }
-.empty-board { min-height: 370px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 30px; border: 1px dashed #cdd7e8; border-radius: 20px; background: #fff; text-align: center; }
-.empty-icon { font-size: 38px; }
-.empty-board h2 { margin: 12px 0 5px; font-size: 19px; }
-.empty-board p { color: #7c8ca3; font-size: 12px; }
+main.main-empty { min-height: 100dvh; max-width: none; display: grid; place-items: center; padding: 32px; }
+.empty-state { width: 100%; max-width: 520px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.empty-brand { display: flex; flex-direction: column; align-items: center; gap: 13px; margin-bottom: 40px; color: #17233b; font-size: 25px; font-weight: 700; letter-spacing: -1.3px; }
+.empty-brand .brand-mark { width: 64px; height: 64px; border-radius: 20px; font-size: 38px; box-shadow: 0 15px 32px #596ee52c; }
+.empty-state h1 { margin: 0; font-size: clamp(25px, 4vw, 32px); line-height: 1.4; letter-spacing: -1.1px; }
+.empty-state p { margin: 12px 0 0; color: #718098; font-size: 14px; line-height: 1.7; }
+.empty-progress { width: 110px; height: 4px; overflow: hidden; margin-top: 28px; border-radius: 5px; background: #e0e6f8; }
+.empty-progress::after { content: ''; display: block; width: 45%; height: 100%; border-radius: inherit; background: #596ee5; animation: empty-progress 1.5s ease-in-out infinite alternate; }
+@keyframes empty-progress { from { transform: translateX(0); } to { transform: translateX(135%); } }
 @keyframes pulse { 50% { opacity: .4; transform: scale(.85); } }
 
 @media (max-width: 850px) {
@@ -112,6 +117,10 @@ main { max-width: 1280px; margin: auto; padding: 40px 32px 28px; }
 }
 @media (max-width: 600px) {
   .app-header { height: 62px; padding: 0 14px; }
+  main.main-empty { padding: 24px; }
+  .empty-brand { margin-bottom: 32px; font-size: 23px; }
+  .empty-brand .brand-mark { width: 58px; height: 58px; font-size: 35px; }
+  .empty-state p { max-width: 310px; font-size: 13px; }
   .brand { font-size: 18px; }
   .live-pill { max-width: 56%; font-size: 9px; white-space: nowrap; overflow: hidden; }
   main { padding: 28px 12px; }

@@ -18,7 +18,7 @@ export async function snapshot(root) {
       if (entry.name.startsWith('.') || excluded.has(entry.name)) continue;
       const full = path.join(dir,entry.name);
       if (entry.isDirectory()) { await visit(full); continue; }
-      if (!entry.isFile() || !/\.(html|css|js|mjs|ts|tsx|jsx|java|json|py)$/.test(entry.name) || /secret|credential|token|lock/i.test(entry.name)) continue;
+      if (!entry.isFile() || !/\.(html|css|js|mjs|ts|tsx|jsx|vue|java|json|py|yaml|yml|properties)$/.test(entry.name) || /secret|credential|token|lock/i.test(entry.name)) continue;
       const content = await readFile(full,'utf8');
       if (content.length > 60000) continue;
       files[path.relative(root,full)] = createHash('sha256').update(content).digest('hex');

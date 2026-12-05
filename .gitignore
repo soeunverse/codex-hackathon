@@ -1,0 +1,12 @@
+.DS_Store
+.idea/
+.vscode/
+.gradle/
+build/
+node_modules/
+dist/
+.flow-story/
+server/data/
+*.log
+.env
+.env.*

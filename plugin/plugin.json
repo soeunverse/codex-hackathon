@@ -1,0 +1,1 @@
+{"name":"flow-story","version":"0.1.0","description":"Turn completed Codex changes into a short animated development story.","extensions":{"com.openai":{"hooks":"./hooks/hooks.json"}}}

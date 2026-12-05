@@ -1,0 +1,5 @@
+[plugins."flow-story@flow-story-local"]
+enabled = false
+
+[plugins."flow-story@flow-story-desktop"]
+enabled = true

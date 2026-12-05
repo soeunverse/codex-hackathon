@@ -1,0 +1,1 @@
+{"name":"flow-story-desktop","interface":{"displayName":"Flow Story Desktop"},"plugins":[{"name":"flow-story","source":{"source":"local","path":"./plugin"},"policy":{"installation":"AVAILABLE","authentication":"ON_INSTALL"},"category":"Productivity"}]}

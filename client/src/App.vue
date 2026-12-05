@@ -20,7 +20,11 @@ const kindLabels = {
   setup: '이번에 연결한 것', request: 'REQUEST · 보내는 정보',
   response: 'RESPONSE · 돌아오는 정보', result: '사용자에게 생긴 변화',
 };
-const returning = computed(() => ['setup', 'response'].includes(scene.value?.kind));
+const transferring = computed(() => {
+  const item = scene.value;
+  return item && item.from !== item.to && /서버/.test(item.from + item.to);
+});
+const returning = computed(() => transferring.value && /서버/.test(scene.value.from));
 
 function stopPlayback() {
   clearInterval(playTimer);
@@ -34,7 +38,7 @@ async function showScene(number) {
   animation?.cancel();
   const distance = Math.max(0, connection.value.clientWidth - packet.value.offsetWidth);
   const start = returning.value ? distance : 0;
-  const end = returning.value || scene.value.kind === 'result' ? 0 : distance;
+  const end = returning.value || !transferring.value ? 0 : distance;
   animation = packet.value.animate([
     { transform: `translateX(${start}px)` },
     { transform: `translateX(${end}px)` },
@@ -110,9 +114,9 @@ onBeforeUnmount(() => {
         <button v-for="(item, number) in story.scenes" :key="number" :class="{ active: number <= index }" :aria-label="`${number + 1}번째 장면 ${item.title}`" :aria-current="number === index ? 'step' : undefined" @click="navigate(number)"></button>
       </div>
       <div class="scene-head"><span class="scene-kicker">{{ kindLabels[scene.kind] }}</span><h2>{{ scene.title }}</h2><p id="work">{{ scene.work }}</p></div>
-      <div class="stage" :class="{ response: returning }">
+      <div class="stage" :class="{ response: returning, local: !transferring }">
         <div class="actor"><div class="screen"><div class="screen-top"><b></b><b></b><b></b></div><div class="screen-body"><span class="avatar">☺</span><span class="screen-line"></span><span class="screen-line short"></span></div></div><span>브라우저</span><small>사용자가 보는 화면</small></div>
-        <div ref="connection" class="connection"><div class="lane"></div><button ref="packet" class="packet" :aria-expanded="detailOpen" @click="detailOpen = !detailOpen">{{ scene.payload }}</button><span class="route">{{ scene.kind === 'result' ? '화면 업데이트' : returning ? 'Response' : 'Request' }}</span></div>
+        <div ref="connection" class="connection"><div class="lane"></div><button ref="packet" class="packet" :aria-expanded="detailOpen" @click="detailOpen = !detailOpen">{{ scene.payload }}</button><span class="route">{{ !transferring ? `${scene.from} → ${scene.to}` : returning ? 'Response' : 'Request' }}</span></div>
         <div class="actor"><div class="server"><div><i></i><span></span></div><div><i></i><span></span></div><div><i></i><span></span></div></div><span>앱 서버</span><small>요청을 처리하는 곳</small></div>
       </div>
       <div v-if="detailOpen" class="payload-detail"><strong>{{ scene.payload }}</strong><p>{{ scene.explanation }}</p></div>
